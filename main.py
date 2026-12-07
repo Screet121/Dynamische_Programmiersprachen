@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 STATE_FILE = Path("machine_state.csv")
-PRICES_FILE = Path(__file__).resolve().with_name("prices.csv")
+PRICES_FILE = Path(__file__).resolve().with_name("console_prices.csv")
 
 # Temporary capacities & menu; will be moved to separate file later
 MACHINE_CURRENCY = "€"
@@ -264,6 +264,17 @@ def deduct_ingredients(order):
         RESOURCE_TANKS[ingredient] -= required
 
 
+def card_sale(price_cents: int, recipe_order: str | None) -> bool:
+    """Accept an exact card payment and consume any configured recipe."""
+    global EARNED_CENTS  # pylint: disable=global-statement
+    if recipe_order is not None:
+        if not check_ingredients(recipe_order):
+            return False
+        deduct_ingredients(recipe_order)
+    EARNED_CENTS += price_cents
+    return True
+
+
 def generate_report():
     """Generate a report with the remaining contents of resources."""
     report_file = "levels.txt"
@@ -312,4 +323,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if sys.argv[1:] == ["--console"]:
+        main()
+    else:
+        from gui import run
+
+        run(sys.modules[__name__])

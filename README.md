@@ -4,29 +4,64 @@ Repo für die Aufgabe "Coffee Machine" innerhalb des Moduls.
 
 ## Using the machine
 
-Run `python main.py`. Choose a drink with `1`, `2`, or `3`, then insert coins by
-selecting `1` through `5` (10 cents, 20 cents, 50 cents, EUR 1, EUR 2).
+The default interface is a Windows desktop GUI. It requires Python 3.12 or
+later, PySide6 for the window, and the Windows `winsound` module for playback.
+From the project directory, run the following commands.
 
-Payment completes automatically when the price is reached. Use `done` to submit
-an insufficient payment, or `cancel` / `exit` to abandon payment; inserted coins
-are refunded. Use `off` to shut down, including during payment (with a refund).
-At the drink menu, `exit` also shuts down.
+```powershell
+python -m pip install -r requirements.txt
+python main.py
+```
 
-The drawer starts empty. Change uses available drawer coins and inserted coins;
-if exact change is unavailable, the order is refused and all inserted coins are
-refunded. Stock and earnings change only for successful orders. Money is stored
-in euro cents, liquids in millilitres, and coffee in grams. At the drink menu,
-`report` writes `levels.txt` and `replenish` refills the ingredient tanks.
+Select one of the 26 drink tiles on the machine. The right side of the display
+shows `GUTHABEN` and the selected price. A pointing hand marks active tiles and,
+after selection, the card reader. Click the reader to simulate paying the exact
+price. The success image appears as `confirm.wav` starts and stays on screen
+during `brewing.wav`. The ready screen lasts five seconds, then the menu returns
+with zero credit.
 
-On shutdown, the machine saves `machine_state.csv` in the working directory.
-The `item,value` columns store water and oat milk in millilitres, coffee in
-grams, each denomination's coin count (`coins_<denomination>_cents`), and
-`earned_cents`. Startup restores this snapshot when present. A first run
-starts with full tanks, an empty drawer and zero earnings.
+### Payment and ingredients
 
-Startup also reads `prices.csv` next to `main.py`. Edit the `price_eur` column
-to change each drink's price, using positive multiples of EUR 0.10 to match
-the accepted coins. The machine stops at startup if either CSV is invalid.
+The GUI currently accepts simulated card payments only. Each accepted payment
+adds the sale price to earnings and leaves the coin drawer untouched. Espresso,
+Cappuccino and Latte Macchiato check and consume their configured ingredients.
+The other 23 drinks can be purchased even with empty tanks because they have
+no recipe mapping yet.
+
+The console provides the existing coin workflow for Latte, Espresso and
+Cappuccino. Run `python main.py --console`, select a drink with `1` through
+`3`, then use `1` through `5` for 10, 20, 50, 100 or 200 cents. Payment
+completes when the price is reached. The drawer starts empty. If exact change
+cannot be made from the drawer and inserted coins, the machine refunds the
+payment. During payment, `done` ends an underpaid order, `cancel` or `exit`
+cancels it, and `off` shuts down. Each returns the inserted coins.
+
+At the console drink menu, `report` writes current levels and earnings to
+`levels.txt`, `replenish` fills the tanks, and `off` or `exit` shuts down.
+Refills currently have no history log.
+
+### Changing prices and adding drinks
+
+- **Change a GUI price** in `prices.csv`. Keep the exact drink name and use a
+  positive euro amount in whole cents. Restart the GUI to reload it. CSV row
+  order does not affect the tile mapping.
+- **Add or rename a GUI drink** in both `prices.csv` and `gui.py` (`ROWS`).
+  The CSV supplies prices, while the labels are part of
+  `rsc/vending-machine.png`. A CSV-only addition has no clickable tile, and a
+  tile with a missing price prevents startup. Update the artwork and hit areas
+  when the layout changes. To track ingredients, define a backend recipe and
+  map the tile to it in `gui.py` (`RECIPES`).
+- **Change a console price** in `console_prices.csv`. Console prices use
+  multiples of EUR 0.10 to match the available coins. Both price files live
+  next to `main.py` and use the header `drink,price_eur`.
+
+### Saved state
+
+Both interfaces load and save `machine_state.csv` in the **working directory**.
+Launch them from the same directory to share tank levels, coin counts and
+earnings. The first run starts with full tanks, an empty drawer and zero
+earnings. The snapshot is written on normal shutdown. Run one instance at a
+time when sharing a snapshot, since each instance saves its own in-memory state.
 
 ## Local Git checks
 
