@@ -15,8 +15,18 @@ At the drink menu, `exit` also shuts down.
 The drawer starts empty. Change uses available drawer coins and inserted coins;
 if exact change is unavailable, the order is refused and all inserted coins are
 refunded. Stock and earnings change only for successful orders. Money is stored
-in euro cents, liquids in millilitres, and coffee in grams. Reports, replenishment,
-and CSV persistence (Tasks 6–7) are not implemented yet.
+in euro cents, liquids in millilitres, and coffee in grams. At the drink menu,
+`report` writes `levels.txt` and `replenish` refills the ingredient tanks.
+
+On shutdown, the machine saves `machine_state.csv` in the working directory.
+The `item,value` columns store water and oat milk in millilitres, coffee in
+grams, each denomination's coin count (`coins_<denomination>_cents`), and
+`earned_cents`. Startup restores this snapshot when present. A first run
+starts with full tanks, an empty drawer and zero earnings.
+
+Startup also reads `prices.csv` next to `main.py`. Edit the `price_eur` column
+to change each drink's price, using positive multiples of EUR 0.10 to match
+the accepted coins. The machine stops at startup if either CSV is invalid.
 
 ## Local Git checks
 

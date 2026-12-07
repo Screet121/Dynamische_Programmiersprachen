@@ -1,7 +1,14 @@
 """Interactive coffee machine with menu selection and coin payments."""
 
+import csv
 import time
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+STATE_FILE = Path("machine_state.csv")
+PRICES_FILE = Path(__file__).resolve().with_name("prices.csv")
 
 # Temporary capacities & menu; will be moved to separate file later
 MACHINE_CURRENCY = "€"
@@ -32,6 +39,91 @@ menu = {
         "recipe": {"water": 250, "coffee": 25, "oat_milk": 100},
     },
 }
+
+
+def read_csv_values(path: Path, header: tuple[str, str]) -> dict[str, str]:
+    """Read a two-column CSV with unique keys."""
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source, strict=True)
+        if next(rows, []) != list(header):
+            raise ValueError(f"{path}: expected columns {', '.join(header)}")
+        values: dict[str, str] = {}
+        for key, value in rows:
+            if key in values:
+                raise ValueError(f"{path}: duplicate key {key!r}")
+            values[key] = value
+    return values
+
+
+def load_prices() -> None:
+    """Load euro prices that can be paid using the accepted coins."""
+    values = read_csv_values(PRICES_FILE, ("drink", "price_eur"))
+    drinks = {item.split(" ", 1)[1]: item for item in menu}
+    if values.keys() != drinks.keys():
+        raise ValueError(f"{PRICES_FILE}: expected one price for each menu drink")
+
+    prices = {}
+    for drink, value in values.items():
+        try:
+            price = Decimal(value)
+            valid = price.is_finite() and price > 0 and price % Decimal("0.10") == 0
+        except InvalidOperation as error:
+            raise ValueError(f"{PRICES_FILE}: invalid price for {drink}") from error
+        if not valid:
+            raise ValueError(f"{PRICES_FILE}: invalid price for {drink}")
+        prices[drinks[drink]] = price
+
+    for item, price in prices.items():
+        menu[item]["price"] = price
+
+
+def load_state() -> None:
+    """Restore a complete snapshot, or start with full tanks and an empty drawer."""
+    global EARNED_CENTS  # pylint: disable=global-statement
+    coin_keys = {value: f"coins_{value}_cents" for value in COINS}
+    try:
+        raw = read_csv_values(STATE_FILE, ("item", "value"))
+    except FileNotFoundError:
+        replenish_tanks()
+        CASH_DRAWER.update(dict.fromkeys(COINS, 0))
+        EARNED_CENTS = 0
+        return
+
+    if raw.keys() != {*RESOURCE_CAPACITIES, *coin_keys.values(), "earned_cents"}:
+        raise ValueError(f"{STATE_FILE}: missing or unknown snapshot items")
+    values = {key: int(value) for key, value in raw.items()}
+    if any(value < 0 for value in values.values()) or any(
+        values[resource] > capacity
+        for resource, capacity in RESOURCE_CAPACITIES.items()
+    ):
+        raise ValueError(f"{STATE_FILE}: snapshot values are out of range")
+
+    RESOURCE_TANKS.clear()
+    RESOURCE_TANKS.update(
+        {resource: values[resource] for resource in RESOURCE_CAPACITIES}
+    )
+    CASH_DRAWER.update({value: values[key] for value, key in coin_keys.items()})
+    EARNED_CENTS = values["earned_cents"]
+
+
+def save_state() -> None:
+    """Write a complete snapshot before replacing the previous one."""
+    snapshot = NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="", dir=STATE_FILE.parent, delete=False
+    )
+    temporary_path = Path(snapshot.name)
+    try:
+        with snapshot:
+            writer = csv.writer(snapshot)
+            writer.writerow(("item", "value"))
+            writer.writerows(RESOURCE_TANKS.items())
+            writer.writerows(
+                (f"coins_{value}_cents", count) for value, count in CASH_DRAWER.items()
+            )
+            writer.writerow(("earned_cents", EARNED_CENTS))
+        temporary_path.replace(STATE_FILE)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def display_menu():
@@ -201,11 +293,22 @@ def replenish_tanks():
 
 def main():
     """Run the interactive ordering loop."""
-    replenish_tanks()
+    try:
+        load_prices()
+        load_state()
+    except (OSError, ValueError, csv.Error) as error:
+        raise SystemExit(f"Cannot load coffee machine data: {error}") from None
 
-    while True:
-        pour_coffee(display_menu())
-        time.sleep(2)
+    try:
+        while True:
+            pour_coffee(display_menu())
+            time.sleep(2)
+    except (SystemExit, EOFError, KeyboardInterrupt):
+        try:
+            save_state()
+        except OSError as error:
+            raise SystemExit(f"Cannot save {STATE_FILE}: {error}") from None
+        raise SystemExit from None
 
 
 if __name__ == "__main__":

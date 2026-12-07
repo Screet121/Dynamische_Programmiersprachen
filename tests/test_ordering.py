@@ -5,6 +5,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import mock_open, patch
 
 # Direct execution puts tests/ on the import path, rather than the project root.
@@ -23,6 +24,11 @@ class MachineTestCase(unittest.TestCase):
             patch.object(main, "RESOURCE_TANKS", main.RESOURCE_CAPACITIES.copy())
         )
         self.enterContext(patch.object(main, "EARNED_CENTS", 0))
+        # pylint: disable-next=consider-using-with
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(main, "STATE_FILE", directory / "state.csv"))
+        menu = {drink: details.copy() for drink, details in main.menu.items()}
+        self.enterContext(patch.object(main, "menu", menu))
         self.report = self.enterContext(patch("builtins.open", mock_open()))
         self.enterContext(patch.object(main.time, "sleep"))
         drawer = patch.object(main, "CASH_DRAWER", dict.fromkeys(main.CASH_DRAWER, 0))
@@ -297,6 +303,70 @@ class TransactionTests(MachineTestCase):
         )
         self.assertEqual(main.EARNED_CENTS, 300)
         self.assertEqual(main.CASH_DRAWER, {10: 0, 20: 0, 50: 0, 100: 1, 200: 1})
+
+
+class PersistenceTests(MachineTestCase):
+    """Exercise CSV files through the startup and shutdown paths."""
+
+    def test_restart_uses_saved_state_and_configured_price(self):
+        """A changed price is displayed and charged, with sale data saved."""
+        prices = main.STATE_FILE.with_name("prices.csv")
+        prices.write_text(
+            "drink,price_eur\nLatte,5.00\nEspresso,2.50\nCappuccino,4.50\n",
+            encoding="utf-8",
+        )
+        with (
+            patch.object(main, "PRICES_FILE", prices),
+            patch("builtins.input", side_effect=["2", "5", "3", "off"]),
+            self.assertRaises(SystemExit) as shutdown,
+        ):
+            main.main()
+        self.assertIsNone(shutdown.exception.code)
+        self.assertIn("(2) Espresso: 2.50", self.output.getvalue())
+
+        main.replenish_tanks()
+        main.CASH_DRAWER.update(dict.fromkeys(main.COINS, 0))
+        main.EARNED_CENTS = 0
+        with (
+            patch("builtins.input", side_effect=["2", "4", "off"]),
+            self.assertRaises(SystemExit) as shutdown,
+        ):
+            main.main()
+        self.assertIsNone(shutdown.exception.code)
+        self.assertIn("Refund: 1.00", self.output.getvalue())
+        self.assertEqual(
+            main.RESOURCE_TANKS, {"water": 1950, "coffee": 480, "oat_milk": 1000}
+        )
+        self.assertEqual(main.CASH_DRAWER, {10: 0, 20: 0, 50: 1, 100: 0, 200: 1})
+        self.assertEqual(main.EARNED_CENTS, 250)
+        main.CASH_DRAWER[50] = 0
+        main.load_state()
+        self.assertEqual(main.CASH_DRAWER[50], 1)
+
+    def test_invalid_snapshot_is_preserved(self):
+        """A corrupt snapshot stops startup before changing or saving stock."""
+        corrupt = "item,value\nwater,20\n"
+        main.STATE_FILE.write_text(corrupt, encoding="utf-8")
+        with (
+            patch("builtins.input") as prompt,
+            self.assertRaises(SystemExit) as failure,
+        ):
+            main.main()
+        prompt.assert_not_called()
+        self.assertIn("Cannot load", failure.exception.code)
+        self.assertEqual(main.RESOURCE_TANKS, main.RESOURCE_CAPACITIES)
+        self.assertEqual(main.STATE_FILE.read_text(encoding="utf-8"), corrupt)
+
+    def test_invalid_price_leaves_full_menu_intact(self):
+        """An unpayable price causes the entire price update to be rejected."""
+        prices = main.STATE_FILE.with_name("prices.csv")
+        prices.write_text(
+            "drink,price_eur\nLatte,4.00\nEspresso,2.55\nCappuccino,4.50\n",
+            encoding="utf-8",
+        )
+        with patch.object(main, "PRICES_FILE", prices), self.assertRaises(ValueError):
+            main.load_prices()
+        self.assertEqual(main.menu["(1) Latte"]["price"], 5.0)
 
 
 if __name__ == "__main__":

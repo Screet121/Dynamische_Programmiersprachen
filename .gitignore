@@ -14,3 +14,4 @@ htmlcov/
 
 # Project specific
 levels.txt
+/machine_state.csv
