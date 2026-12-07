@@ -1,2 +1,1 @@
-# Runtime dependencies
-# The app currently only uses the standard library (tkinter).
+PySide6-Essentials>=6.8

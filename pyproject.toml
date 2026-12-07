@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Coffee Machine - Konzepte dynamischer Programmiersprachen (FOM)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["PySide6-Essentials>=6.8"]
 
 [tool.black]
 line-length = 88
